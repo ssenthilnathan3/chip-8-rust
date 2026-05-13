@@ -1,4 +1,5 @@
 use crate::memory::Memory;
+use crate::display::Display;
 
 pub struct Cpu {
     pub v: [u8; 16],
@@ -24,6 +25,7 @@ impl Cpu {
     }
 
     pub fn fetch(&mut self, memory: &Memory) -> u16 {
+        println!("PC: {:04X}", self.pc);
         if self.pc as usize + 1 >= memory.data.len() {
             panic!("PC Out of bounds: {:04X}", self.pc);
         }
@@ -33,5 +35,61 @@ impl Cpu {
 
         self.pc += 2;
         (high << 8) | low
+    }
+
+    pub fn decode_execute(&mut self, memory: &Memory, display: &mut Display, opcode: u16) {
+        let x = ((opcode & 0x0F00) >> 8) as usize;
+        let y = ((opcode & 0x00F0) >> 4) as usize;
+
+        let n = (opcode & 0x000F) as u8;
+        let nn = (opcode & 0x00FF) as u8;
+        let nnn = opcode & 0x0FFF;
+
+        match opcode & 0xF000 {
+            0x0000 => {
+                // clearing the display buffer
+                display.clear();
+            },
+            0x6000 => {
+                self.v[x] = nn;
+            },
+            0x1000 => {
+                println!("JUMP to {:04X}", nnn);
+                self.pc = nnn;
+            },
+            0x7000 => {
+                self.v[x] = self.v[x].wrapping_add(nn);
+            },
+            0xA000 => {
+                self.i = nnn;
+            },
+            0xD000 => {
+                // drawing the sprite
+                self.v[0xF] = 0;
+
+                for row in 0..n {
+                    let byte = memory.read(self.i + row as u16);
+
+                    for bit in 0..8 {
+                        let pixel = (byte >> (7 - bit)) & 1;
+
+                        if pixel == 1 {
+                            let x_pos = (self.v[x].wrapping_add(bit) % 64) as usize;
+                            let y_pos = (self.v[y].wrapping_add(row) % 32) as usize;
+
+                            let current = display.read_pixel(x_pos, y_pos);
+
+                            if current == true {
+                                self.v[0xF] = 1; // collision
+                            }
+
+                            display.write_pixel(x_pos, y_pos, current ^ true);
+                        }
+                    }
+                }
+            },
+            _ => println!("Unknown opcode: {:04X}", opcode),
+
+        }
     }
 }
